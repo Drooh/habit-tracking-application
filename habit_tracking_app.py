@@ -1,4 +1,3 @@
-
 from datetime import datetime, timedelta
 import sqlite3
 
@@ -22,13 +21,8 @@ class Habit:
         self.completions.append(completion_time)
 
     def get_longest_streak(self):
-        """Return the longest streak of consecutive completed days."""
-        completion_dates = [
-            completion.date() for completion in self.completions
-        ]
-
-        sorted_dates = sorted(set(completion_dates))
-        return calculate_longest_streak(sorted_dates)
+        """Return the longest streak for this habit."""
+        return get_habit_longest_streak(self)
 
 
 # =========================
@@ -50,6 +44,11 @@ def filter_habits_by_periodicity(habits, periodicity):
         for habit in habits
         if habit.periodicity == periodicity
     ]
+
+def get_all_habits(habits):
+    """Return a list of all currently tracked habits."""
+    return list(habits)
+
 
 
 # =========================
@@ -81,7 +80,6 @@ def calculate_longest_streak(completion_dates):
 
     return longest_streak
 
-
 def calculate_weekly_streak(completions):
     """Calculate the longest streak of consecutive calendar weeks."""
     if not completions:
@@ -110,6 +108,44 @@ def calculate_weekly_streak(completions):
         longest_streak = max(longest_streak, current_streak)
 
     return longest_streak
+
+def normalize_streak(streak, periodicity):
+    """Convert streak lengths to comparable day-equivalent units."""
+    if periodicity == "daily":
+        return streak
+    elif periodicity == "weekly":
+        return streak * 7
+    raise ValueError("Invalid periodicity")
+
+def get_habit_longest_streak(habit):
+    """Return the longest streak in the habit's original periodicity."""
+
+    if habit.periodicity == "daily":
+        dates = get_unique_completion_dates(habit.completions)
+        return calculate_longest_streak(dates)
+
+    elif habit.periodicity == "weekly":
+        return calculate_weekly_streak(habit.completions)
+
+    raise ValueError("Invalid periodicity")
+
+def get_overall_longest_streak(habits):
+    """Return all habits sharing the highest positive normalized streak."""
+    max_streak = 0
+    best_habits = []
+
+    for habit in habits:
+        streak = get_habit_longest_streak(habit)
+        normalized_streak = normalize_streak(streak, habit.periodicity)
+
+        if normalized_streak > max_streak:
+            max_streak = normalized_streak
+            best_habits = [(habit, streak)]
+
+        elif normalized_streak == max_streak and normalized_streak > 0:
+            best_habits.append((habit, streak))
+
+    return best_habits
 
 # =========================
 # DATABASE FUNCTIONS
@@ -272,10 +308,13 @@ def seed_sample_habits():
         ("Checking Investment Performance", "weekly"),
     ]
 
-    today = datetime.now().date()
+    today = datetime.now().date() - timedelta(days=1)
 
     for habit_index, (name, periodicity) in enumerate(sample_habits):
         habit = Habit(name, periodicity)
+        habit.created_at = datetime.combine(
+            today - timedelta(days=27), datetime.min.time()
+        )
         save_habit_to_database(habit)
 
         if periodicity == "daily":
@@ -335,7 +374,7 @@ def main():
         print("1. Create a habit")
         print("2. View all habits")
         print("3. Complete a habit")
-        print("4. View habit streaks")
+        print("4. Habit analytics")
         print("5. Delete a habit")
         print("6. Exit")
 
@@ -369,7 +408,7 @@ def main():
             filter_choice = input("Choose an option (1-3): ").strip()
 
             if filter_choice == "1":
-                selected_habits = tracker.habits
+                selected_habits = get_all_habits(tracker.habits)
             elif filter_choice == "2":
                 selected_habits = filter_habits_by_periodicity(
                     tracker.habits, "daily"
@@ -419,27 +458,68 @@ def main():
         elif choice == "4":
             if not tracker.habits:
                 print("No habits available.")
-            else:
-                print("\n===== HABIT PROGRESS =====")
+                continue
 
-                for habit in tracker.habits:
-                    print(f"\nHabit: {habit.name}")
-                    print(f"Periodicity: {habit.periodicity}")
-                    print(f"Total completions: {len(habit.completions)}")
+            print("\n===== HABIT ANALYTICS =====")
+            print("1. Longest streak for a selected habit")
+            print("2. Overall longest streak")
 
-                    if habit.periodicity == "daily":
-                        streak = habit.get_longest_streak()
-                        unit = "day" if streak == 1 else "days"
+            analytics_choice = input(
+                "Choose an option (1-2): "
+            ).strip()
 
-                        print(f"Longest daily streak: {streak} {unit}")
+            if analytics_choice == "1":
+                print("\nSelect a habit:")
+
+                for i, habit in enumerate(tracker.habits, start=1):
+                    print(f"{i}. {habit.name} - {habit.periodicity}")
+
+                selection = input("Enter habit number: ").strip()
+
+                if selection.isdigit():
+                    habit_number = int(selection)
+
+                    if 1 <= habit_number <= len(tracker.habits):
+                        habit = tracker.habits[habit_number - 1]
+
+                        streak = get_habit_longest_streak(habit)
+
+                        unit = "day" if habit.periodicity == "daily" else "week"
+
+                        if streak != 1:
+                            unit += "s"
+
+                        print(f"\nHabit: {habit.name}")
+                        print(f"Periodicity: {habit.periodicity}")
+                        print(f"Total completions: {len(habit.completions)}")
+                        print(f"Longest streak: {streak} {unit}")
 
                     else:
-                        streak = calculate_weekly_streak(
-                            habit.completions
-                        )
-                        unit = "week" if streak == 1 else "weeks"
+                        print("Invalid habit number.")
+                else:
+                    print("Please enter a valid number.")
 
-                        print(f"Longest weekly streak: {streak} {unit}")
+            elif analytics_choice == "2":
+                best_habits = get_overall_longest_streak(
+                    tracker.habits
+                )
+
+                if not best_habits:
+                    print("No completed habit streaks available.")
+
+                else:
+                    print("\n===== OVERALL LONGEST STREAK =====")
+
+                    for habit, streak in best_habits:
+                        unit = "day" if habit.periodicity == "daily" else "week"
+
+                        if streak != 1:
+                            unit += "s"
+
+                        print(f"{habit.name}: {streak} {unit}")
+
+            else:
+                print("Invalid analytics option.")
 
 
         elif choice == "5":
@@ -482,3 +562,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

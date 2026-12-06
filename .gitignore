@@ -1,4 +1,3 @@
-
 # Local SQLite databases
 *.db
 *.db-journal
@@ -14,8 +13,9 @@ __pycache__/
 .venv/
 venv/
 
-# Visual Studio temporary files
+# Visual Studio and VS Code temporary files
 .vs/
+.vscode/
 
 # Local environment settings
 .env
